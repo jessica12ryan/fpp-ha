@@ -44,7 +44,13 @@ map:
     read_only: false
 
 ports:
-  80/tcp: 80 # Web UI
-  4048/udp: 4048 # DDP
-  5568/udp: 5568 # sACN/E1.31
-  32320/udp: 32320 # FPP MultiSync
+  80/tcp: 80
+  4048/udp: 4048
+  5568/udp: 5568
+  32320/udp: 32320
+
+ports_description:
+  80/tcp: "Web UI"
+  4048/udp: "DDP"
+  5568/udp: "sACN/E1.31"
+  32320/udp: "FPP MultiSync"
