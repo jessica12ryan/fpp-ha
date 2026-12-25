@@ -1,6 +1,6 @@
 name: "FPP Stats Server"
 description: "FPP Statistics server and dashboard viewer"
-version: "1.0.0",
+version: "1.0.0"
 slug: "fpp-ha-stats"
 stage: "experimental"
 url: "https://github.com/jessica12ryan/fpp-ha"
