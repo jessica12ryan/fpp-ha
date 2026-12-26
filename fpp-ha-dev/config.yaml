@@ -46,11 +46,15 @@ map:
 ports:
   80/tcp: 80
   4048/udp: 4048
+  5353/udp: 5353
   5568/udp: 5568
+  6454/udp: 6454
   32320/udp: 32320
 
 ports_description:
   80/tcp: "Web UI"
   4048/udp: "DDP"
+  5353/udp: "mDNS Discovery"
   5568/udp: "sACN/E1.31"
+  6454/udp: "ArtNet"
   32320/udp: "FPP MultiSync"
