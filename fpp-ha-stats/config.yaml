@@ -13,6 +13,7 @@ init: false
 startup: "services"
 boot: "auto"
 
+host_network: true
 
 ingress: false
 webui: "http://[HOST]:[PORT:80]"

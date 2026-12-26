@@ -24,6 +24,6 @@ RUN chmod +x /run.sh
 WORKDIR /app
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:80/ >/dev/null 2>&1 || curl -fsS http://127.0.0.1:7654/ >/dev/null 2>&1 || exit 1
+    CMD sh -c 'P=$(cat /run/fpp-web-port 2>/dev/null || echo 80); curl -fsS "http://127.0.0.1:${P}/" >/dev/null 2>&1 || curl -fsS "http://127.0.0.1:7654/" >/dev/null 2>&1 || exit 1'
 
 ENTRYPOINT ["/bin/bash", "/run.sh"]

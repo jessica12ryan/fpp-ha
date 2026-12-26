@@ -21,6 +21,24 @@ if [ -z "$API_KEY" ]; then
 fi
 export API_KEY
 
+# Read the configured Web UI port from HA Supervisor (host_network mode)
+WEB_PORT=80
+if [ -n "${SUPERVISOR_TOKEN:-}" ]; then
+    _cfg_port=$(curl -fsS --max-time 5 -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
+        http://supervisor/addons/self/info 2>/dev/null | node -e '
+let b="";process.stdin.on("data",d=>b+=d);process.stdin.on("end",()=>{try{
+  const j=JSON.parse(b); const data=j.data||j; const ports=data.ports||data.network||{};
+  const v=ports["80/tcp"] ?? ports["80"] ?? 80;
+  process.stdout.write(String((v===null||v===undefined||v==="")?80:v));
+}catch(e){process.stdout.write("80");}});' 2>/dev/null || true)
+    case "${_cfg_port:-}" in
+        ''|*[!0-9]*) ;;
+        *) WEB_PORT="$_cfg_port" ;;
+    esac
+fi
+echo "$WEB_PORT" > /run/fpp-web-port
+echo "[fpp-ha-stats] Web UI port: $WEB_PORT" >&2
+
 # Create the missing directories that the upstream app demands
 mkdir -p /tmp/output
 mkdir -p "$STORAGE_DIR/data"
@@ -66,14 +84,14 @@ else
     echo "[fpp-ha-stats] Server PID $SERVER_PID" >&2
 fi
 
-# 2. Move to the website asset folder and serve it internally on port 80
+# 2. Move to the website asset folder and serve it on the configured port
 echo "Launching Statistics Web Frontend Interface Dashboard..." >&2
 if ! cd "$WEBSITE_DIR" 2>&1; then
     echo "[fpp-ha-stats] ERROR: $WEBSITE_DIR not found" >&2
 else
-    http-server -p 80 &
+    http-server -p "$WEB_PORT" &
     HTTP_PID=$!
-    echo "[fpp-ha-stats] Frontend PID $HTTP_PID" >&2
+    echo "[fpp-ha-stats] Frontend PID $HTTP_PID (port $WEB_PORT)" >&2
 fi
 
 # 3. Dynamic background loop targeting the true statsCollector package
