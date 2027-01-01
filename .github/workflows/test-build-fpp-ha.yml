@@ -1,0 +1,89 @@
+name: Test Build FPP-HA Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      fpp_ref:
+        description: 'FPP version/ref to build (defaults to fpp-ha/config.yaml version)'
+        required: false
+        type: string
+  push:
+    paths:
+      - 'fpp-ha/**'
+      - '.github/workflows/test-build-fpp-ha.yml'
+
+concurrency:
+  group: fpp-ha-test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ADDON_PATH: fpp-ha
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      fpp_ref: ${{ steps.resolve.outputs.fpp_ref }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Resolve FPP ref
+        id: resolve
+        run: |
+          FPP_REF="${{ inputs.fpp_ref }}"
+          if [ -z "$FPP_REF" ] || [ "$FPP_REF" = "null" ]; then
+            FPP_REF=$(grep '^version:' "${{ env.ADDON_PATH }}/config.yaml" | sed -E 's/^version:[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/')
+          fi
+          if [ -z "$FPP_REF" ]; then
+            echo "ERROR: could not resolve FPP ref" >&2
+            exit 1
+          fi
+          echo "Resolved FPP ref: $FPP_REF"
+          echo "fpp_ref=$FPP_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Build Matrix
+        id: matrix
+        run: |
+          matrix='{"include":[]}'
+          for arch in amd64 aarch64; do
+            case "$arch" in
+              amd64)   os="ubuntu-24.04";     platform="linux/amd64" ;;
+              aarch64) os="ubuntu-24.04-arm"; platform="linux/arm64" ;;
+            esac
+            matrix=$(jq -c --arg arch "$arch" --arg os "$os" --arg platform "$platform" \
+              '.include += [{arch: $arch, os: $os, platform: $platform}]' <<< "$matrix")
+          done
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          jq . <<< "$matrix"
+
+  build:
+    name: Test Build ${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./${{ env.ADDON_PATH }}
+          file: ./${{ env.ADDON_PATH }}/Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: false
+          build-args: |
+            FPP_REF=${{ needs.prepare.outputs.fpp_ref }}
+          cache-from: type=gha,scope=test-addon-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=test-addon-${{ matrix.arch }}
