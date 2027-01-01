@@ -85,6 +85,50 @@ sed -i 's/^HostName = .*/HostName = "fpp-docker"/' /home/fpp/media/settings || t
 sed -i 's/^HostDescription = .*/HostDescription = "Home Assistant FPP"/' /home/fpp/media/settings || true
 
 # ------------------------------------------------------------------
+# Configure Web UI port (host_network mode: Supervisor port mappings are
+# not applied by Docker, so Apache must bind to the configured port)
+# ------------------------------------------------------------------
+WEB_PORT=80
+if [ -n "${SUPERVISOR_TOKEN:-}" ]; then
+    _cfg_port=$(curl -fsS --max-time 5 -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
+        http://supervisor/addons/self/info 2>/dev/null \
+        | tr -d '\n' \
+        | sed -n 's/.*"80\/tcp"[[:space:]]*:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}.*/\1/p' \
+        | head -n 1)
+    case "${_cfg_port:-}" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$_cfg_port" -ge 1 ] && [ "$_cfg_port" -le 65535 ]; then
+                WEB_PORT="$_cfg_port"
+            fi
+            ;;
+    esac
+fi
+echo "$WEB_PORT" > /run/fpp-web-port
+echo "[fpp] Web UI port: $WEB_PORT" >&2
+
+APACHE_PORT_FILE="/etc/apache2/.fpp-web-port"
+OLD_WEB_PORT=80
+if [ -f "$APACHE_PORT_FILE" ]; then
+    _old_port=$(cat "$APACHE_PORT_FILE" 2>/dev/null || echo 80)
+    case "${_old_port:-}" in
+        ''|*[!0-9]*) ;;
+        *) OLD_WEB_PORT="$_old_port" ;;
+    esac
+fi
+if [ "$OLD_WEB_PORT" != "$WEB_PORT" ] || [ ! -f "$APACHE_PORT_FILE" ]; then
+    for _conf in /etc/apache2/ports.conf /etc/apache2/sites-enabled/* \
+                 /etc/apache2/sites-available/* /etc/apache2/conf-enabled/*; do
+        [ -f "$_conf" ] || continue
+        sed -i -E \
+            -e "s/^([[:space:]]*Listen[[:space:]]+)([0-9.]+:)?${OLD_WEB_PORT}([[:space:]]|\$)/\1\2${WEB_PORT}\3/" \
+            -e "s/(<VirtualHost[[:space:]]+[^:>]*:)${OLD_WEB_PORT}(>)/\1${WEB_PORT}\2/" \
+            "$_conf" 2>/dev/null || true
+    done
+    echo "$WEB_PORT" > "$APACHE_PORT_FILE" 2>/dev/null || true
+fi
+
+# ------------------------------------------------------------------
 # Fix permissions for web UI write access
 # ------------------------------------------------------------------
 # fppinit sets ownership to fpp:fpp, but PHP-FPM may run as www-data.

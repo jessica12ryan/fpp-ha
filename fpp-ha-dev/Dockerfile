@@ -172,6 +172,6 @@ RUN apt-get update && apt-get install -yq --no-install-recommends dbus rsync && 
 EXPOSE 80 4048/udp 5568/udp 32320/udp 32322 9000/udp 9000/tcp
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -fsS http://127.0.0.1/api/fppd/status >/dev/null 2>&1 || curl -fsS http://127.0.0.1/ >/dev/null 2>&1 || exit 1
+    CMD sh -c 'P=$(cat /run/fpp-web-port 2>/dev/null || echo 80); curl -fsS "http://127.0.0.1:${P}/api/fppd/status" >/dev/null 2>&1 || curl -fsS "http://127.0.0.1:${P}/" >/dev/null 2>&1 || exit 1'
 
 ENTRYPOINT ["/run.sh"]
