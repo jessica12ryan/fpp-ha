@@ -116,17 +116,42 @@ if [ -f "$APACHE_PORT_FILE" ]; then
         *) OLD_WEB_PORT="$_old_port" ;;
     esac
 fi
-if [ "$OLD_WEB_PORT" != "$WEB_PORT" ] || [ ! -f "$APACHE_PORT_FILE" ]; then
-    for _conf in /etc/apache2/ports.conf /etc/apache2/sites-enabled/* \
-                 /etc/apache2/sites-available/* /etc/apache2/conf-enabled/*; do
-        [ -f "$_conf" ] || continue
-        sed -i -E \
-            -e "s/^([[:space:]]*Listen[[:space:]]+)([0-9.]+:)?${OLD_WEB_PORT}([[:space:]]|\$)/\1\2${WEB_PORT}\3/" \
-            -e "s/(<VirtualHost[[:space:]]+[^:>]*:)${OLD_WEB_PORT}(>)/\1${WEB_PORT}\2/" \
-            "$_conf" 2>/dev/null || true
-    done
-    echo "$WEB_PORT" > "$APACHE_PORT_FILE" 2>/dev/null || true
+# Rewrite Apache listeners/vhosts to WEB_PORT. Always run (idempotent) so
+# configs left half-patched by older versions are repaired too. Handles bare
+# ports, IPv4 wildcards and bracketed IPv6 (e.g. "Listen [::]:80"), plus
+# FPP master's FPP_HTTP_PORT define.
+_rewrite_conf() {
+    local _file="$1" _line _new="" _real
+    _real=$(readlink -f "$_file" 2>/dev/null || echo "$_file")
+    [ -f "$_real" ] || return 0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        if [[ "$_line" =~ ^([[:space:]]*Listen[[:space:]]+)((\[[^]]+\]|[0-9.*]+):)?(80|${OLD_WEB_PORT})([[:space:]]|$) ]]; then
+            _line="${BASH_REMATCH[1]}${BASH_REMATCH[2]}${WEB_PORT}${BASH_REMATCH[5]}"
+        elif [[ "$_line" =~ ^([[:space:]]*<VirtualHost[[:space:]]+[^:>]*:)(80|${OLD_WEB_PORT})(>) ]]; then
+            _line="${BASH_REMATCH[1]}${WEB_PORT}${BASH_REMATCH[3]}"
+        elif [[ "$_line" =~ ^([[:space:]]*Define[[:space:]]+FPP_HTTP_PORT[[:space:]]+)[0-9]+([[:space:]]*)$ ]]; then
+            _line="${BASH_REMATCH[1]}${WEB_PORT}${BASH_REMATCH[2]}"
+        fi
+        _new+="$_line"$'\n'
+    done < "$_real"
+    printf '%s' "$_new" > "$_real" 2>/dev/null || true
+}
+for _conf in /etc/apache2/ports.conf /etc/apache2/sites-enabled/* \
+             /etc/apache2/sites-available/* /etc/apache2/conf-enabled/* \
+             /etc/apache2/conf-available/*; do
+    [ -f "$_conf" ] || continue
+    _rewrite_conf "$_conf"
+done
+
+# FPP master supports a configurable HTTP port via the FPP_HTTP_PORT Apache
+# define and the HTTPPort setting (used by PHP/fppd for URLs and mDNS).
+if grep -q 'FPP_HTTP_PORT' /etc/apache2/sites-enabled/* /opt/fpp/etc/apache2.site 2>/dev/null; then
+    sed -i '/^HTTPPort[[:space:]]*=/d' /home/fpp/media/settings 2>/dev/null || true
+    if [ "$WEB_PORT" != "80" ]; then
+        echo "HTTPPort = \"${WEB_PORT}\"" >> /home/fpp/media/settings 2>/dev/null || true
+    fi
 fi
+echo "$WEB_PORT" > "$APACHE_PORT_FILE" 2>/dev/null || true
 
 # ------------------------------------------------------------------
 # Fix permissions for web UI write access
